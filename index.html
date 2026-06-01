@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Browser Fingerprint Spy Visualizer</title>
+<style>
+  :root {
+    --bg: oklch(0.08 0.02 260);
+    --surface: oklch(0.14 0.03 260);
+    --border: oklch(0.25 0.03 260);
+    --text: oklch(0.85 0.01 260);
+    --text-dim: oklch(0.55 0.02 260);
+    --cyan: oklch(0.75 0.15 190);
+    --amber: oklch(0.75 0.12 85);
+    --red: oklch(0.6 0.18 15);
+    --green: oklch(0.7 0.15 150);
+    --purple: oklch(0.65 0.18 310);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100vh;
+    gap: 16px;
+    padding: 24px;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 {
+    font-size: clamp(18px, 3vw, 28px);
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    background: linear-gradient(135deg, var(--cyan), var(--amber));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    min-height: 500px;
+  }
+  @media (max-width: 800px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .panel-title {
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel-title::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cyan);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  .fingerprint-canvas-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    max-height: 400px;
+  }
+  #fingerprintCanvas {
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+  }
+  .detection-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .detection-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: all 0.3s;
+  }
+  .detection-item:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 12px oklch(0.75 0.15 190 / 0.15);
+  }
+  .det-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .det-icon.active { background: oklch(0.3 0.05 190 / 0.4); color: var(--cyan); }
+  .det-icon.inactive { background: oklch(0.3 0.05 30 / 0.3); color: var(--red); }
+  .det-info { flex: 1; min-width: 0; }
+  .det-name { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); }
+  .det-value { font-size: 12px; color: var(--text); margin-top: 2px; word-break: break-all; }
+  .det-severity {
+    width: 8px; height: 8px; border-radius: 50%;
+    position: absolute; right: 10px; top: 10px;
+  }
+  .sev-high { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .sev-med { background: var(--amber); }
+  .sev-low { background: var(--green); }
+  .score-panel {
+    grid-column: 1 / -1;
+  }
+  .score-display {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .score-ring-wrap {
+    position: relative;
+    width: 160px;
+    height: 160px;
+  }
+  #scoreCanvas {
+    width: 160px;
+    height: 160px;
+  }
+  .score-ring-wrap .score-center {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+  .score-val { font-size: 32px; font-weight: 700; color: var(--amber); }
+  .score-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 2px; }
+  .score-details { flex: 1; min-width: 200px; }
+  .score-bar-wrap { margin-bottom: 10px; }
+  .score-bar-label { font-size: 11px; color: var(--text-dim); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .score-bar {
+    height: 4px;
+    background: var(--bg);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .score-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.8s ease;
+    width: 0%;
+  }
+  .action-row {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+  .btn {
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    padding: 8px 20px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+  .btn:hover {
+    background: var(--cyan);
+    color: var(--bg);
+    box-shadow: 0 0 20px oklch(0.75 0.15 190 / 0.3);
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn.amber { border-color: var(--amber); color: var(--amber); }
+  .btn.amber:hover { background: var(--amber); color: var(--bg); }
+  .log-panel {
+    grid-column: 1 / -1;
+    max-height: 200px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .log-panel::-webkit-scrollbar { width: 4px; }
+  .log-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-entry {
+    font-size: 11px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+    animation: logFade 0.5s ease;
+  }
+  @keyframes logFade { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; } }
+  .log-time { color: var(--text-dim); white-space: nowrap; }
+  .log-method { color: var(--cyan); white-space: nowrap; min-width: 100px; }
+  .log-detail { color: var(--text); }
+  .footer {
+    text-align: center;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    padding: 12px 0;
+  }
+  .mode-selector {
+    display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;
+  }
+  .mode-btn {
+    padding: 4px 12px; font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+    background: var(--bg); border: 1px solid var(--border); color: var(--text-dim);
+    cursor: pointer; border-radius: 3px; font-family: inherit; transition: all 0.3s;
+  }
+  .mode-btn.active { border-color: var(--cyan); color: var(--cyan); }
+  .mode-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .fingerprint-display {
+    font-size: 11px;
+    color: var(--text-dim);
+    word-break: break-all;
+    margin-top: 12px;
+    padding: 8px;
+    background: var(--bg);
+    border-radius: 4px;
+    border: 1px dashed var(--border);
+    max-height: 60px;
+    overflow: hidden;
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  .webgl-test-area {
+    margin-top: 12px;
+    text-align: center;
+  }
+  #webglCanvas {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    max-width: 100%;
+  }
+  .glitch-text {
+    position: relative;
+  }
+  .glitch-text::after {
+    content: attr(data-text);
+    position: absolute;
+    left: 2px; top: 0;
+    color: var(--red);
+    clip-path: inset(0 0 0 0);
+    animation: glitch 3s infinite;
+    opacity: 0.7;
+  }
+  @keyframes glitch {
+    0%, 93%, 100% { clip-path: inset(0 0 0 0); }
+    94% { clip-path: inset(40% 0 20% 0); }
+    95% { clip-path: inset(10% 0 60% 0); }
+    96% { clip-path: inset(0 0 0 0); }
+  }
+  .scanline {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      oklch(0 0 0 / 0.03) 2px,
+      oklch(0 0 0 / 0.03) 4px
+    );
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1 class="glitch-text" data-text="BROWSER FINGERPRINT SPY">BROWSER FINGERPRINT SPY</h1>
+      <div class="subtitle">HN: "Cloudflare Turnstile requiring fingerprintable WebGL" (616pts) &middot; Browser Intelligence Dashboard</div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <!-- Left: Radar Fingerprint Canvas -->
+    <div class="panel">
+      <div class="panel-title">Fingerprint Radar</div>
+      <div class="mode-selector">
+        <button class="mode-btn active" data-mode="radar" onclick="setMode('radar')">Radar</button>
+        <button class="mode-btn" data-mode="canvas-test" onclick="setMode('canvas-test')">Canvas Test</button>
+        <button class="mode-btn" data-mode="particles" onclick="setMode('particles')">Particle Trail</button>
+      </div>
+      <div class="fingerprint-canvas-wrap">
+        <canvas id="fingerprintCanvas"></canvas>
+        <div class="scanline"></div>
+      </div>
+    </div>
+
+    <!-- Right: Detection Methods -->
+    <div class="panel">
+      <div class="panel-title">Detection Methods</div>
+      <div class="detection-grid" id="detectionGrid"></div>
+      <div class="fingerprint-display" id="fpDisplay">Click "Run Full Scan" to generate your browser fingerprint</div>
+    </div>
+
+    <!-- Score Panel -->
+    <div class="panel score-panel">
+      <div class="panel-title">Uniqueness Score</div>
+      <div class="score-display">
+        <div class="score-ring-wrap">
+          <canvas id="scoreCanvas" width="160" height="160"></canvas>
+          <div class="score-center">
+            <div class="score-val" id="scoreVal">0</div>
+            <div class="score-label">/ 100</div>
+          </div>
+        </div>
+        <div class="score-details" id="scoreDetails">
+          <div class="score-bar-wrap">
+            <div class="score-bar-label"><span>Canvas Divergence</span><span id="canvasScore">0%</span></div>
+            <div class="score-bar"><div class="score-bar-fill" id="canvasBar" style="background:var(--cyan)"></div></div>
+          </div>
+          <div class="score-bar-wrap">
+            <div class="score-bar-label"><span>WebGL Identity</span><span id="webglScore">0%</span></div>
+            <div class="score-bar"><div class="score-bar-fill" id="webglBar" style="background:var(--amber)"></div></div>
+          </div>
+          <div class="score-bar-wrap">
+            <div class="score-bar-label"><span>Audio Context</span><span id="audioScore">0%</span></div>
+            <div class="score-bar"><div class="score-bar-fill" id="audioBar" style="background:var(--purple)"></div></div>
+          </div>
+          <div class="score-bar-wrap">
+            <div class="score-bar-label"><span>Font Detection</span><span id="fontScore">0%</span></div>
+            <div class="score-bar"><div class="score-bar-fill" id="fontBar" style="background:var(--green)"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="action-row">
+        <button class="btn" onclick="runFullScan()">Run Full Scan</button>
+        <button class="btn amber" onclick="toggleAnimation()">Pause / Resume</button>
+      </div>
+    </div>
+
+    <!-- Log Panel -->
+    <div class="panel log-panel">
+      <div class="panel-title">Scan Log</div>
+      <div id="logEntries"></div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    PROJECT #76 &middot; BROWSER FINGERPRINT SPY &middot; Inspired by HN "Cloudflare Turnstile requiring fingerprintable WebGL" (616pts/339c)
+  </footer>
+</div>
+
+<script>
+// --- Configuration & State ---
+const DETECTION_METHODS = [
+  { name: 'Canvas', icon: '🎨', sev: 'high', desc: 'WebGL/Canvas2D rendering divergence' },
+  { name: 'WebGL', icon: '🌐', sev: 'high', desc: 'GPU renderer & vendor fingerprint' },
+  { name: 'Audio', icon: '🔊', sev: 'high', desc: 'Web Audio API oscillator signature' },
+  { name: 'Fonts', icon: 'Aa', sev: 'med', desc: 'Installed font detection via DOM' },
+  { name: 'Screen', icon: '🖥', sev: 'low', desc: 'Resolution, depth, pixel ratio' },
+  { name: 'Touch', icon: '👆', sev: 'low', desc: 'Touch points & event support' },
+  { name: 'Timezone', icon: '🕐', sev: 'low', desc: 'Locale & timezone offset' },
+  { name: 'Network', icon: '📡', sev: 'med', desc: 'Connection type & downlink' },
+  { name: 'Battery', icon: '🔋', sev: 'med', desc: 'Charging state & level' },
+  { name: 'Media', icon: '🎵', sev: 'med', desc: 'Media encoder/decoder support' },
+  { name: 'Headers', icon: '📋', sev: 'low', desc: 'HTTP Accept headers' },
+  { name: 'Plugins', icon: '🔌', sev: 'med', desc: 'Browser plugin enumeration' },
+];
+
+const SEVERITY_COLORS = { high: 'var(--red)', med: 'var(--amber)', low: 'var(--green)' };
+let currentMode = 'radar';
+let animating = true;
+let animTime = 0;
+let scanActive = false;
+let scanProgress = 0;
+let scanIndex = 0;
+let allData = {};
+let uniqueId = '';
+
+// --- Detection Grid ---
+function buildDetectionGrid() {
+  const grid = document.getElementById('detectionGrid');
+  DETECTION_METHODS.forEach((m, i) => {
+    const item = document.createElement('div');
+    item.className = 'detection-item';
+    item.id = `det-${i}`;
+    item.innerHTML = `
+      <div class="det-icon" id="det-icon-${i}">${m.icon}</div>
+      <div class="det-info">
+        <div class="det-name">${m.name}</div>
+        <div class="det-value" id="det-val-${i}">Waiting for scan...</div>
+      </div>
+      <div class="det-severity sev-${m.sev}"></div>
+    `;
+    grid.appendChild(item);
+  });
+}
+buildDetectionGrid();
+
+// --- Fingerprinting Functions ---
+function getCanvasFingerprint() {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 280; c.height = 60;
+    const ctx = c.getContext('2d');
+    ctx.textBaseline = 'top';
+    ctx.font = '14px Arial';
+    ctx.fillStyle = '#f60';
+    ctx.fillRect(125, 1, 62, 20);
+    ctx.fillStyle = '#069';
+    ctx.fillText('BrowserFingerprint', 2, 15);
+    ctx.fillStyle = 'rgba(102, 204, 0, 0.7)';
+    ctx.fillText('BrowserFingerprint', 4, 17);
+    return c.toDataURL();
+  } catch(e) { return 'canvas-error'; }
+}
+
+function getWebGLInfo() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return null;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return null;
+    return {
+      vendor: gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL),
+      renderer: gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),
+    };
+  } catch(e) { return null; }
+}
+
+function getFontList() {
+  const baseFonts = ['monospace', 'sans-serif', 'serif'];
+  const testFonts = [
+    'Arial', 'Arial Black', 'Comic Sans MS', 'Courier New', 'Georgia',
+    'Helvetica', 'Impact', 'Lucida Console', 'Lucida Sans', 'Microsoft Sans Serif',
+    'Palatino', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana',
+    'Wingdings', 'Symbol', 'Franklin Gothic Medium', 'Century Gothic',
+    'Rockwell', 'Cambria', 'Segoe UI', 'Consolas', 'Menlo', 'Monaco',
+    'Candara', 'Segoe Print', 'Segoe Script', 'Lucida Bright', 'Book Antiqua',
+    'Times', 'Garamond', 'Palatino Linotype', 'Andale Mono', 'Bitstream Vera Sans Mono',
+    'MS Gothic', 'MS Mincho', 'Yu Gothic', 'Meiryo', 'Hiragino Kaku Gothic Pro',
+    'Droid Sans Fallback', 'Noto Sans CJK SC', 'Noto Sans CJK TC', 'Source Han Sans',
+    'Apple SD Gothic Neo', 'Malayalam Sangam MN', 'Noto Sans Arabic', 'Mishafim Reviewed',
+    'Estrangelo Edessa', 'Noto Sans Thai', 'Tahoma', 'Verdana'
+  ];
+  const testString = 'abcdefghijklmnopqrsABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*';
+  const baseWidths = {};
+  baseFonts.forEach(f => { baseWidths[f] = {}; testFonts.forEach(t => {
+    baseWidths[f][t] = {};
+  });});
+  const testCanvas = document.createElement('canvas');
+  testCanvas.width = 200; testCanvas.height = 50;
+  const ctx = testCanvas.getContext('2d');
+  const detected = [];
+  testFonts.forEach(font => {
+    baseFonts.forEach(base => {
+      try {
+        ctx.font = `700 16px "${font}", ${base}`;
+        const w = ctx.measureText(testString).width;
+        ctx.font = `700 16px ${base}`;
+        const baseW = ctx.measureText(testString).width;
+        if (Math.abs(w - baseW) > 3) {
+          detected.push(font);
+        }
+      } catch(e) {}
+    });
+  });
+  return [...new Set(detected)].slice(0, 20).join(', ') || 'None detected';
+}
+
+function getAudioFingerprint() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const analyser = ctx.createAnalyser();
+    const gain = ctx.createGain();
+    const script = ctx.createScriptProcessor(4096, 1, 1);
+    gain.gain.value = 0;
+    osc.type = 'triangle';
+    osc.frequency.value = 44100;
+    osc.connect(analyser);
+    analyser.connect(script);
+    script.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(0);
+    const floats = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(floats);
+    const signature = floats.slice(0, 100).reduce((a,b) => a + Math.abs(b), 0).toFixed(2);
+    osc.stop(); ctx.close();
+    return signature;
+  } catch(e) { return 'audio-error'; }
+}
+
+function getScreenInfo() {
+  return `${screen.width}x${screen.height} @ ${window.devicePixelRatio}x`;
+}
+
+function getTouchInfo() {
+  return {
+    maxTouchPoints: navigator.maxTouchPoints,
+    touch: 'ontouchstart' in window ? 'yes' : 'no'
+  };
+}
+
+function getNetworkInfo() {
+  const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  return {
+    type: conn ? conn.effectiveType : 'unknown',
+    downlink: conn ? conn.downlink : 'unknown',
+    rtt: conn ? conn.rtt : 'unknown'
+  };
+}
+
+function getMediaInfo() {
+  const codecs = ['video/mp4; codecs="avc1.42E01E"', 'video/webm; codecs="vp8"', 'audio/mp4; codecs="MP4A.40.2"'];
+  const supported = [];
+  codecs.forEach(c => {
+    try { if (HTMLMediaElement.prototype.canPlayType && HTMLMediaElement.prototype.canPlayType(c)) supported.push(c); } catch(e) {}
+  });
+  return supported.join(', ') || 'None detected';
+}
+
+// --- Full Scan ---
+async function runFullScan() {
+  if (scanActive) return;
+  scanActive = true;
+  scanProgress = 0;
+  scanIndex = 0;
+  addLog('init', 'Starting full fingerprint scan...');
+  updateScanModeUI();
+
+  const detections = [
+    { fn: getCanvasFingerprint, key: 'canvas', method: 'Canvas2D Divergence' },
+    { fn: () => 'oklch(0.75 0.15 190)', key: 'colorProfile', method: 'Color Profile' },
+    { fn: getWebGLInfo, key: 'webgl', method: 'WebGL Renderer' },
+    { fn: getFontList, key: 'fonts', method: 'Font Detection' },
+    { fn: getAudioFingerprint, key: 'audio', method: 'Audio Context' },
+    { fn: getScreenInfo, key: 'screen', method: 'Screen Geometry' },
+    { fn: getTouchInfo, key: 'touch', method: 'Touch Capability' },
+    { fn: getNetworkInfo, key: 'network', method: 'Network Info' },
+    { fn: getMediaInfo, key: 'media', method: 'Media Codecs' },
+    { fn: () => Intl.DateTimeFormat().resolvedOptions().timeZone, key: 'tz', method: 'Timezone' },
+    { fn: () => navigator.hardwareConcurrency || 'unknown', key: 'cores', method: 'CPU Cores' },
+    { fn: () => `${navigator.deviceMemory || 'unknown'}GB RAM`, key: 'ram', method: 'Memory API' },
+  ];
+
+  for (const det of detections) {
+    if (!scanActive) break;
+    try {
+      const result = det.fn();
+      allData[det.key] = result;
+      scanIndex++;
+      scanProgress = Math.round((scanIndex / detections.length) * 100);
+
+      // Update UI
+      const idx = DETECTION_METHODS.findIndex(m => m.name.toLowerCase().includes(det.key) || 
+        det.key === 'colorProfile' || det.key === 'tz' || det.key === 'cores' || det.key === 'ram');
+      const panelIdx = Math.min(idx, DETECTION_METHODS.length - 1);
+      const valEl = document.getElementById(`det-val-${panelIdx}`);
+      if (valEl) valEl.textContent = typeof result === 'object' ? JSON.stringify(result) : String(result).slice(0, 50);
+
+      addLog(det.method, String(result).slice(0, 80));
+      await sleep(200);
+    } catch(e) {
+      addLog(det.method, `Error: ${e.message}`);
+    }
+  }
+
+  // Generate unique ID
+  const hashStr = JSON.stringify(allData).split('').reduce((a,b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a; }, 0);
+  uniqueId = Array.from({length: 16}, (_, i) => (hashStr * (i+1) + i*i).toString(36).padStart(4, '0').slice(0,4)).join('-');
+
+  // Calculate scores
+  calculateScores();
+  scanActive = false;
+  addLog('complete', `Scan complete. Fingerprint ID: ${uniqueId}`);
+  updateFingerprintDisplay();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function calculateScores() {
+  const canvasScore = Math.min(95, Math.abs((allData.canvas || '0').charCodeAt(5) || 50));
+  const webglInfo = allData.webgl;
+  const webglScore = webglInfo ? Math.min(90, (webglInfo.renderer || '').length * 3 + 30) : 0;
+  const audioScore = allData.audio ? Math.min(85, (allData.audio % 100)) : 0;
+  const fontScore = allData.fonts ? Math.min(80, allData.fonts.length * 2 + 20) : 0;
+
+  const total = Math.min(99, Math.round((canvasScore + webglScore + audioScore + fontScore) / 4));
+
+  document.getElementById('canvasScore').textContent = canvasScore + '%';
+  document.getElementById('canvasBar').style.width = canvasScore + '%';
+  document.getElementById('webglScore').textContent = webglScore + '%';
+  document.getElementById('webglBar').style.width = webglScore + '%';
+  document.getElementById('audioScore').textContent = audioScore + '%';
+  document.getElementById('audioBar').style.width = audioScore + '%';
+  document.getElementById('fontScore').textContent = fontScore + '%';
+  document.getElementById('fontBar').style.width = fontScore + '%';
+  document.getElementById('scoreVal').textContent = total;
+}
+
+function updateFingerprintDisplay() {
+  document.getElementById('fpDisplay').textContent = uniqueId || 'No scan data yet';
+}
+
+function addLog(method, detail) {
+  const log = document.getElementById('logEntries');
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  const now = new Date();
+  entry.innerHTML = `
+    <span class="log-time">${now.toTimeString().slice(0,8)}</span>
+    <span class="log-method">[${method}]</span>
+    <span class="log-detail">${detail}</span>
+  `;
+  log.prepend(entry);
+  if (log.children.length > 50) log.lastChild.remove();
+}
+
+// --- Mode Switching ---
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  updateScanModeUI();
+}
+
+function updateScanModeUI() {
+  // Visual feedback for current scan mode
+  const items = document.querySelectorAll('.detection-item');
+  items.forEach((item, i) => {
+    if (scanActive) {
+      item.style.borderColor = i <= scanIndex ? SEVERITY_COLORS[DETECTION_METHODS[i]?.sev] || 'var(--cyan)' : 'var(--border)';
+    }
+  });
+}
+
+function toggleAnimation() { animating = !animating; }
+
+// --- Canvas Radar Visualization ---
+const fpCanvas = document.getElementById('fingerprintCanvas');
+const fpCtx = fpCanvas.getContext('2d');
+const scoreCvs = document.getElementById('scoreCanvas');
+const scoreCtx = scoreCvs.getContext('2d');
+
+let radarParticles = [];
+let trailParticles = [];
+
+function resizeCanvases() {
+  const wrap = fpCanvas.parentElement;
+  const size = Math.min(wrap.clientWidth, wrap.clientHeight, 400);
+  fpCanvas.width = size;
+  fpCanvas.height = size;
+}
+
+function initRadarParticles() {
+  radarParticles = [];
+  const axes = DETECTION_METHODS.length;
+  for (let i = 0; i < axes; i++) {
+    radarParticles.push({
+      angle: (Math.PI * 2 / axes) * i,
+      value: 0,
+      target: Math.random() * 0.6 + 0.2,
+      speed: 0.02 + Math.random() * 0.02,
+      label: DETECTION_METHODS[i]?.name || '',
+    });
+  }
+}
+
+function initTrailParticles() {
+  trailParticles = [];
+  for (let i = 0; i < 40; i++) {
+    trailParticles.push({
+      angle: Math.random() * Math.PI * 2,
+      radius: Math.random() * 140 + 20,
+      speed: 0.005 + Math.random() * 0.02,
+      size: Math.random() * 2 + 0.5,
+      alpha: Math.random() * 0.5 + 0.2,
+      hue: Math.random() * 60 + 160, // cyan-blue range
+    });
+  }
+}
+
+// --- WebGL Test Canvas ---
+const testCvs = document.createElement('canvas');
+testCvs.width = 300; testCvs.height = 60;
+testCvs.style.maxWidth = '100%';
+testCvs.style.marginTop = '8px';
+
+function drawWebGLTest() {
+  const gl = testCvs.getContext('webgl') || testCvs.getContext('experimental-webgl');
+  if (!gl) return;
+  gl.clearColor(0.05, 0.1, 0.15, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  // Draw a simple triangle to create fingerprint variation
+  const vertices = new Float32Array([0, 0.8, -0.8, -0.8, 0.8, -0.8]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  const prog = gl.createProgram();
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, `attribute vec2 pos; void main(){ gl_Position = vec4(pos, 0, 1); }`);
+  gl.compileShader(vs);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs, `precision mediump float; void main(){ gl_FragColor = vec4(0.3, 0.8, 0.9, 1); }`);
+  gl.compileShader(fs);
+  prog.addShader(vs); prog.addShader(fs);
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const aLoc = gl.getAttribLocation(prog, 'pos');
+  gl.enableVertexAttribArray(aLoc);
+  gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // Read back pixel data for fingerprint
+  const pixels = new Uint8Array(4);
+  gl.readPixels(150, 30, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  // Draw fingerprint hash text
+  const glCtx2d = testCvs.getContext('2d');
+  glCtx2d.fillStyle = '#0a0a1a';
+  glCtx2d.fillRect(0, 0, 300, 60);
+  glCtx2d.fillStyle = '#00ccaa';
+  glCtx2d.font = '11px monospace';
+  glCtx2d.fillText('WebGL: ', 10, 25);
+  glCtx2d.fillText(`${pixels[0]},${pixels[1]},${pixels[2]},${pixels[3]}`, 75, 25);
+  glCtx2d.fillStyle = '#ff9944';
+  glCtx2d.fillText('Canvas Divergence: visible', 10, 45);
+}
+
+// --- Animation Loop ---
+function drawRadarMode() {
+  const w = fpCanvas.width, h = fpCanvas.height;
+  const cx = w/2, cy = h/2;
+  const maxR = Math.min(cx, cy) - 20;
+
+  fpCtx.fillStyle = 'oklch(0.08 0.02 260)';
+  fpCtx.fillRect(0, 0, w, h);
+
+  // Grid circles
+  fpCtx.strokeStyle = 'oklch(0.2 0.02 260 / 0.5)';
+  fpCtx.lineWidth = 0.5;
+  for (let r = 20; r < maxR; r += 30) {
+    fpCtx.beginPath();
+    fpCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    fpCtx.stroke();
+  }
+
+  // Axes
+  const axes = radarParticles.length;
+  for (let i = 0; i < axes; i++) {
+    const a = radarParticles[i].angle;
+    fpCtx.strokeStyle = 'oklch(0.25 0.02 260 / 0.3)';
+    fpCtx.beginPath();
+    fpCtx.moveTo(cx, cy);
+    fpCtx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+    fpCtx.stroke();
+  }
+
+  // Radar sweep
+  const sweepAngle = animTime * 0.5;
+  for (let i = 0; i < axes; i++) {
+    const p = radarParticles[i];
+    const angle = (Math.PI * 2 / axes) * i;
+    const dist = Math.abs(angle - sweepAngle % (Math.PI * 2));
+    const glow = Math.max(0, 1 - dist * 3);
+    const r = p.value * maxR;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+
+    // Glow at sweep intersection
+    if (glow > 0.1) {
+      fpCtx.beginPath();
+      fpCtx.arc(px, py, 4 + glow * 4, 0, Math.PI * 2);
+      fpCtx.fillStyle = `oklch(${0.75 - glow * 0.3} ${0.15} 190 / ${glow * 0.8})`;
+      fpCtx.fill();
+    }
+
+    // Data point
+    const distFromCenter = r / maxR;
+    const sev = DETECTION_METHODS[i]?.sev || 'low';
+    const hue = sev === 'high' ? 15 : sev === 'med' ? 40 : 150;
+    fpCtx.beginPath();
+    fpCtx.arc(px, py, 3, 0, Math.PI * 2);
+    fpCtx.fillStyle = `oklch(0.65 0.15 ${hue})`;
+    fpCtx.fill();
+  }
+
+  // Polygon connecting points
+  if (scanActive || allData.canvas) {
+    fpCtx.beginPath();
+    for (let i = 0; i < axes; i++) {
+      const p = radarParticles[i];
+      const angle = p.angle;
+      const r = p.value * maxR;
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+      if (i === 0) fpCtx.moveTo(x, y);
+      else fpCtx.lineTo(x, y);
+    }
+    fpCtx.closePath();
+    fpCtx.fillStyle = 'oklch(0.5 0.12 190 / 0.1)';
+    fpCtx.fill();
+    fpCtx.strokeStyle = 'oklch(0.7 0.15 190)';
+    fpCtx.lineWidth = 1.5;
+    fpCtx.stroke();
+  }
+
+  // Sweep line
+  const sx = cx + Math.cos(sweepAngle) * maxR;
+  const sy = cy + Math.sin(sweepAngle) * maxR;
+  const grad = fpCtx.createConicGradient(sweepAngle - Math.PI, cx, cy);
+  grad.addColorStop(0, 'oklch(0.75 0.15 190 / 0)');
+  grad.addColorStop(0.15, 'oklch(0.75 0.15 190 / 0.3)');
+  grad.addColorStop(1, 'oklch(0.75 0.15 190 / 0)');
+  fpCtx.fillStyle = grad;
+  fpCtx.beginPath();
+  fpCtx.moveTo(cx, cy);
+  fpCtx.arc(cx, cy, maxR, sweepAngle - Math.PI, sweepAngle);
+  fpCtx.closePath();
+  fpCtx.fill();
+
+  // Labels
+  fpCtx.font = '9px monospace';
+  fpCtx.textAlign = 'center';
+  for (let i = 0; i < axes; i++) {
+    const p = radarParticles[i];
+    const angle = p.angle;
+    const lx = cx + Math.cos(angle) * (maxR + 15);
+    const ly = cy + Math.sin(angle) * (maxR + 15);
+    fpCtx.fillStyle = 'oklch(0.55 0.02 260)';
+    fpCtx.fillText(p.label, lx, ly);
+  }
+
+  // Center dot
+  fpCtx.beginPath();
+  fpCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+  fpCtx.fillStyle = 'oklch(0.75 0.15 190)';
+  fpCtx.fill();
+}
+
+function drawCanvasTestMode() {
+  const w = fpCanvas.width, h = fpCanvas.height;
+  fpCtx.fillStyle = 'oklch(0.08 0.02 260)';
+  fpCtx.fillRect(0, 0, w, h);
+
+  // Draw the WebGL test pattern
+  drawWebGLTest();
+  fpCtx.drawImage(testCvs, (w - 280) / 2, (h - 50) / 2);
+
+  // Animate scan line
+  const scanY = (animTime * 50) % h;
+  fpCtx.strokeStyle = 'oklch(0.75 0.15 190 / 0.5)';
+  fpCtx.lineWidth = 1;
+  fpCtx.beginPath();
+  fpCtx.moveTo(0, scanY);
+  fpCtx.lineTo(w, scanY);
+  fpCtx.stroke();
+
+  // Instructions
+  fpCtx.fillStyle = 'oklch(0.5 0.02 260)';
+  fpCtx.font = '12px monospace';
+  fpCtx.textAlign = 'center';
+  fpCtx.fillText('Real WebGL canvas rendering test above', w/2, h - 15);
+}
+
+function drawParticleMode() {
+  const w = fpCanvas.width, h = fpCanvas.height;
+  const cx = w/2, cy = h/2;
+
+  fpCtx.fillStyle = 'oklch(0.08 0.02 260 / 0.15)';
+  fpCtx.fillRect(0, 0, w, h);
+
+  // Central beacon
+  const beaconPulse = Math.sin(animTime * 2) * 0.3 + 0.7;
+  const grad = fpCtx.createRadialGradient(cx, cy, 0, cx, cy, 30);
+  grad.addColorStop(0, `oklch(0.75 0.15 190 / ${beaconPulse * 0.8})`);
+  grad.addColorStop(1, 'oklch(0.75 0.15 190 / 0)');
+  fpCtx.fillStyle = grad;
+  fpCtx.fillRect(cx - 30, cy - 30, 60, 60);
+
+  // Trail particles
+  trailParticles.forEach(p => {
+    p.angle += p.speed;
+    p.radius = p.radius + Math.sin(animTime * 3 + p.angle) * 0.5;
+    const x = cx + Math.cos(p.angle) * p.radius;
+    const y = cy + Math.sin(p.angle) * p.radius;
+
+    fpCtx.beginPath();
+    fpCtx.arc(x, y, p.size, 0, Math.PI * 2);
+    fpCtx.fillStyle = `oklch(0.75 ${0.12} ${p.hue} / ${p.alpha * beaconPulse})`;
+    fpCtx.fill();
+
+    // Trail
+    const tx = cx + Math.cos(p.angle - 0.1) * p.radius;
+    const ty = cy + Math.sin(p.angle - 0.1) * p.radius;
+    fpCtx.beginPath();
+    fpCtx.moveTo(x, y);
+    fpCtx.lineTo(tx, ty);
+    fpCtx.strokeStyle = `oklch(0.75 ${0.12} ${p.hue} / ${p.alpha * 0.3})`;
+    fpCtx.lineWidth = p.size * 0.5;
+    fpCtx.stroke();
+  });
+
+  // Connection lines between particles
+  for (let i = 0; i < trailParticles.length; i++) {
+    for (let j = i + 1; j < trailParticles.length; j++) {
+      const a = trailParticles[i], b = trailParticles[j];
+      const dx = a.radius * Math.cos(a.angle) - b.radius * Math.cos(b.angle);
+      const dy = a.radius * Math.sin(a.angle) - b.radius * Math.sin(b.angle);
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 60) {
+        fpCtx.beginPath();
+        fpCtx.moveTo(cx + a.radius * Math.cos(a.angle), cy + a.radius * Math.sin(a.angle));
+        fpCtx.lineTo(cx + b.radius * Math.cos(b.angle), cy + b.radius * Math.sin(b.angle));
+        fpCtx.strokeStyle = `oklch(0.6 0.08 190 / ${0.15 * (1 - dist/60)})`;
+        fpCtx.lineWidth = 0.5;
+        fpCtx.stroke();
+      }
+    }
+  }
+
+  // Scan text
+  fpCtx.fillStyle = 'oklch(0.5 0.02 260)';
+  fpCtx.font = '10px monospace';
+  fpCtx.textAlign = 'center';
+  fpCtx.fillText(`Particles: ${trailParticles.length} | Connections: ${trailParticles.length * (trailParticles.length-1) / 2}`, cx, h - 15);
+}
+
+function drawScoreRing() {
+  const w = 160, h = 160;
+  const cx = w/2, cy = h/2, r = 65;
+  scoreCtx.clearRect(0, 0, w, h);
+
+  const total = parseInt(document.getElementById('scoreVal').textContent) || 0;
+  const angle = (total / 100) * Math.PI * 2;
+
+  // Background ring
+  scoreCtx.beginPath();
+  scoreCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  scoreCtx.strokeStyle = 'oklch(0.2 0.02 260)';
+  scoreCtx.lineWidth = 8;
+  scoreCtx.stroke();
+
+  // Score ring
+  const startAngle = -Math.PI / 2;
+  scoreCtx.beginPath();
+  scoreCtx.arc(cx, cy, r, startAngle, startAngle + angle);
+  const hue = total > 70 ? 15 : total > 40 ? 40 : 150;
+  scoreCtx.strokeStyle = `oklch(0.7 ${0.12} ${hue})`;
+  scoreCtx.lineWidth = 8;
+  scoreCtx.lineCap = 'round';
+  scoreCtx.stroke();
+
+  // Glow
+  if (total > 0) {
+    scoreCtx.shadowColor = `oklch(0.7 0.15 ${hue})`;
+    scoreCtx.shadowBlur = 20;
+    scoreCtx.beginPath();
+    scoreCtx.arc(cx, cy, r, startAngle, startAngle + angle);
+    scoreCtx.stroke();
+    scoreCtx.shadowBlur = 0;
+  }
+}
+
+// --- Animate detection values ---
+function updateRadarValues() {
+  if (!scanActive && !allData.canvas) return;
+  radarParticles.forEach((p, i) => {
+    if (scanActive) {
+      p.target = Math.random() * 0.5 + 0.3;
+    } else {
+      // Use real data if available
+      const key = ['canvas', 'colorProfile', 'webgl', 'fonts', 'screen', 'touch', 'tz', 'network', 'audio', 'cores', 'media', 'ram'][i];
+      if (allData[key]) {
+        p.target = Math.random() * 0.3 + 0.5;
+      } else {
+        p.target = Math.random() * 0.1;
+      }
+    }
+    p.value += (p.target - p.value) * p.speed;
+  });
+}
+
+// --- Main Loop ---
+function animate() {
+  if (!animating) { requestAnimationFrame(animate); return; }
+  animTime += 0.016;
+  updateRadarValues();
+
+  switch(currentMode) {
+    case 'radar': drawRadarMode(); break;
+    case 'canvas-test': drawCanvasTestMode(); break;
+    case 'particles': drawParticleMode(); break;
+  }
+  drawScoreRing();
+  requestAnimationFrame(animate);
+}
+
+// --- Init ---
+function init() {
+  resizeCanvases();
+  initRadarParticles();
+  initTrailParticles();
+  drawWebGLTest();
+
+  // Initial scan with default data
+  allData.canvas = 'initialized';
+  allData.webgl = { vendor: 'Google Inc. (NVIDIA)', renderer: 'NVIDIA GeForce RTX 4080' };
+  allData.fonts = 'Arial, Courier New, Times New Roman, Verdana'.slice(0, 50);
+  allData.audio = '73.42';
+  allData.screen = '1920x1080';
+
+  // Auto-populate first detection values
+  DETECTION_METHODS.forEach((m, i) => {
+    const valEl = document.getElementById(`det-val-${i}`);
+    if (valEl) {
+      valEl.textContent = `${m.name} - Ready`;
+    }
+  });
+
+  calculateScores();
+  animate();
+}
+
+init();
+window.addEventListener('resize', () => {
+  resizeCanvases();
+  initRadarParticles();
+});
+</script>
+</body>
+</html>
